@@ -2,7 +2,7 @@ from fabric import task
 
 from benchmark.local import LocalBench
 from benchmark.logs import ParseError, LogParser
-from benchmark.utils import Print, PathMaker
+from benchmark.utils import Print, PathMaker, BenchError
 from benchmark.plot import Ploter, PlotError
 from aws.instance import InstanceManager
 from aws.remote import Bench, BenchError
@@ -63,11 +63,24 @@ def local(ctx):
 
 
 @task
-def create(ctx, nodes=[4,4,4,4]): # 创建机器实例  nodes表示在一台机器上跑多少个节点
-    ''' Create a testbed'''
+def create(ctx, nodes=16):
+    ''' Create a testbed: `nodes` instances spread over the regions of settings.json
+    (extra ones go to the first regions), or an explicit comma-separated per-region
+    list such as "3,3,3,3,2,2". Hosts are later assigned to nodes in region order, so
+    node 0 is in the first region (us-east-1). '''
     try:
-        nodes=[4,4,4,4]
-        InstanceManager.make().create_instances(nodes)
+        regions = len(InstanceManager.make().settings.aws_regions)
+        if isinstance(nodes, str) and ',' in nodes:
+            counts = [int(x) for x in nodes.split(',')]
+        else:
+            total = int(nodes)
+            counts = [total // regions + (1 if i < total % regions else 0)
+                      for i in range(regions)]
+        if len(counts) != regions or counts[0] < 1:
+            raise BenchError(
+                'Need one count per region and at least one instance in the first region',
+                ValueError(str(counts)))
+        InstanceManager.make().create_instances(counts)
     except BenchError as e:
         Print.error(e)
 
