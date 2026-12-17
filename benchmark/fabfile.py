@@ -17,6 +17,7 @@ def local(ctx):
         'tx_size': 512,
         'faults': 0,
         'duration': 30,
+        'crash_leader_at': None, # seconds into the run: kill node 0 and its client
     }
     node_params = {
         'consensus': {
@@ -141,6 +142,7 @@ def remote(ctx):
         'faults': 0, 
         'duration': 200,
         'runs': 1,
+        'crash_leader_at': None, # seconds into the run: kill node 0 and its client (no recovery)
     }
     node_params = {
         'consensus': {

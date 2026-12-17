@@ -10,7 +10,9 @@ from os.path import join
 import subprocess
 
 from benchmark.config import Committee, Key, TSSKey, NodeParameters, BenchParameters, ConfigError
-from benchmark.utils import BenchError, Print, PathMaker, progress_bar
+from benchmark.utils import (
+    BenchError, Print, PathMaker, progress_bar, wait_with_crash, write_crash_record
+)
 from benchmark.commands import CommandMaker
 from benchmark.logs import LogParser, ParseError
 from aws.instance import InstanceManager
@@ -249,9 +251,19 @@ class Bench:
 
         # Wait for all transactions to be processed.
         duration = bench_parameters.duration
-        for _ in progress_bar(range(100), prefix=f'Running benchmark ({duration} sec):'):
-            sleep(ceil(duration / 100))
+        self.crash_record = wait_with_crash(
+            duration,
+            bench_parameters.crash_leader_at,
+            lambda: self._crash_leader(hosts[0]),
+            progress_prefix=f'Running benchmark ({duration} sec):',
+        )
         self.kill(hosts=hosts, delete_logs=False)
+
+    def _crash_leader(self, host):
+        # Node 0 runs on hosts[0] (first instance of us-east-1); kill it and its client.
+        cmd = 'tmux kill-session -t node-0 ; tmux kill-session -t client-0 ; ' \
+              'pkill -x node ; pkill -x client ; true'
+        Connection(host, user='ubuntu', connect_kwargs=self.connect).run(cmd, hide=True)
 
     def _logs(self, hosts, faults, protocol, ddos, plateau_params=(60, 15, 0),
               metrics_prefix=''):
@@ -267,6 +279,10 @@ class Bench:
             c.get(
                 PathMaker.client_log_file(i), local=PathMaker.client_log_file(i)
             )
+
+        write_crash_record(
+            getattr(self, 'crash_record', None), join(PathMaker.logs_path(), 'crash.json')
+        )
 
         # Parse logs and return the parser.
         Print.info('Parsing logs and computing performance...')

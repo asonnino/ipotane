@@ -1,6 +1,6 @@
 from csv import writer
 from datetime import datetime
-from json import dump
+from json import dump, load
 from math import ceil, floor
 from glob import glob
 from multiprocessing import Pool
@@ -17,7 +17,7 @@ class ParseError(Exception):
 
 class LogParser:
     def __init__(self, clients, nodes, faults, protocol, ddos,
-                 plateau_params=(60, 15, 0), metrics_prefix=''):
+                 plateau_params=(60, 15, 0), metrics_prefix='', crash=None):
         inputs = [clients, nodes]
         assert all(isinstance(x, list) for x in inputs)
         assert all(isinstance(x, str) for y in inputs for x in y)
@@ -26,6 +26,7 @@ class LogParser:
         self.protocol = protocol
         self.plateau_params = plateau_params
         self.metrics_prefix = metrics_prefix
+        self.crash = crash
         self.ddos = ddos
         self.faults = faults
         self.committee_size = len(nodes) + faults
@@ -430,8 +431,13 @@ class LogParser:
                     '' if p50 is None else round(p50, 3),
                     '' if p90 is None else round(p90, 3), n,
                 ])
+        plateau = self.plateau(window, step, warmup)
+        if self.crash is not None:
+            plateau['crash_leader_at'] = self.crash['crash_leader_at']
+            plateau['crash_kill_time_utc'] = self.crash['kill_time_utc']
+            plateau['crash_t_s'] = self.crash['kill_time_posix'] - min(self.start)
         with open(join(folder, f'{prefix}plateau.json'), 'w') as f:
-            dump(self.plateau(window, step, warmup), f, indent=2)
+            dump(plateau, f, indent=2)
         with open(join(folder, f'{prefix}commits.csv'), 'w', newline='') as f:
             out = writer(f)
             out.writerow(['sample_id', 'sent_s', 'committed_s', 'latency_ms'])
@@ -466,5 +472,13 @@ class LogParser:
             with open(filename, 'r') as f:
                 nodes += [f.read()]
 
+        crash = None
+        try:
+            with open(join(directory, 'crash.json'), 'r') as f:
+                crash = load(f)
+        except OSError:
+            pass
+
         return cls(clients, nodes, faults=faults, protocol=protocol, ddos=ddos,
-                   plateau_params=plateau_params, metrics_prefix=metrics_prefix)
+                   plateau_params=plateau_params, metrics_prefix=metrics_prefix,
+                   crash=crash)

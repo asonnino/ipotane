@@ -6,7 +6,9 @@ from time import sleep
 from benchmark.commands import CommandMaker
 from benchmark.config import Key, TSSKey, LocalCommittee, NodeParameters, BenchParameters, ConfigError
 from benchmark.logs import LogParser, ParseError
-from benchmark.utils import Print, BenchError, PathMaker
+from benchmark.utils import (
+    Print, BenchError, PathMaker, wait_with_crash, write_crash_record
+)
 
 
 class LocalBench:
@@ -33,6 +35,11 @@ class LocalBench:
             subprocess.run(cmd, stderr=subprocess.DEVNULL)
         except subprocess.SubprocessError as e:
             raise BenchError('Failed to kill testbed', e)
+
+    def _crash_leader(self):
+        # Node 0 (lowest-sorted key) and its client; no recovery.
+        for name in ['node-0', 'client-0']:
+            subprocess.run(['tmux', 'kill-session', '-t', name], stderr=subprocess.DEVNULL)
 
     def run(self, debug=False):
         assert isinstance(debug, bool)
@@ -140,8 +147,11 @@ class LocalBench:
 
             # Wait for all transactions to be processed.
             Print.info(f'Running benchmark ({self.duration} sec)...')
-            sleep(self.duration)
+            crash = wait_with_crash(
+                self.duration, self.crash_leader_at, self._crash_leader
+            )
             self._kill_nodes()
+            write_crash_record(crash, join(PathMaker.logs_path(), 'crash.json'))
 
             # Parse logs and return the parser.
             Print.info('Parsing logs...')

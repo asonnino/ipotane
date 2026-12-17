@@ -173,6 +173,9 @@ class BenchParameters:
             self.faults = int(json['faults'])
             self.duration = int(json['duration'])
             self.runs = int(json['runs']) if 'runs' in json else 1
+            # Kill node 0 and its client this many seconds into the run (None: off).
+            crash_at = json.get('crash_leader_at')
+            self.crash_leader_at = None if crash_at is None else float(crash_at)
             # Plateau metric: window (s), sampling step (s) and warm-up (s).
             self.plateau_params = (
                 int(json.get('plateau_window', 60)),

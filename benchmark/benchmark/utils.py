@@ -1,4 +1,7 @@
+from datetime import datetime, timezone
+from json import dump
 from os.path import join
+from time import sleep, time
 
 
 class BenchError(Exception):
@@ -147,3 +150,36 @@ def progress_bar(iterable, prefix='', suffix='', decimals=1, length=30, fill='â–
         yield item
         printProgressBar(i + 1)
     print()
+
+
+def wait_with_crash(duration, crash_at, crash_fn, progress_prefix=None):
+    '''Sleep `duration` seconds; if `crash_at` is set, call `crash_fn` once, `crash_at`
+    seconds after entry (no recovery). Returns {'crash_leader_at', 'kill_time_utc',
+    'kill_time_posix'} for the kill, or None. The kill time is taken just before the
+    kill commands are issued.'''
+    start = time()
+    ticks = [duration * (i + 1) / 100 for i in range(100)]
+    if crash_at is not None:
+        ticks = sorted(ticks + [float(crash_at)])
+    ticks = ticks if progress_prefix is None else progress_bar(ticks, prefix=progress_prefix)
+    record = None
+    for tick in ticks:
+        remaining = start + tick - time()
+        if remaining > 0:
+            sleep(remaining)
+        if crash_at is not None and record is None and time() - start >= crash_at:
+            now = time()
+            record = {
+                'crash_leader_at': crash_at,
+                'kill_time_posix': now,
+                'kill_time_utc': datetime.fromtimestamp(now, timezone.utc).isoformat(),
+            }
+            Print.info(f'Crashing node 0 and its client at {record["kill_time_utc"]}')
+            crash_fn()
+    return record
+
+
+def write_crash_record(record, path):
+    if record is not None:
+        with open(path, 'w') as f:
+            dump(record, f, indent=2)
