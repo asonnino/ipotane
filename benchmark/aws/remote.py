@@ -152,7 +152,10 @@ class Bench:
         for filename in key_files:
             cmd = CommandMaker.generate_key(filename).split()
             subprocess.run(cmd, check=True)
-            keys += [Key.from_file(filename)]
+        # Node 0 = lowest-sorted public key (the fixed leader); it runs on hosts[0],
+        # which is the first instance of the first region (us-east-1).
+        Key.sort_key_files(key_files)
+        keys = [Key.from_file(filename) for filename in key_files]
 
         # Generate threshold signature files.
         nodes = len(hosts)

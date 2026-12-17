@@ -34,6 +34,8 @@ pub struct Parameters {
     pub random_ddos_chance: u64,
     pub fallback_length: u64,
     pub exp: u64,
+    #[serde(default)]
+    pub fixed_leader: bool,
 }
 
 impl Default for Parameters {
@@ -50,6 +52,7 @@ impl Default for Parameters {
             random_ddos_chance: 5,
             fallback_length: 3,
             exp: 1,
+            fixed_leader: false,
         }
     }
 }

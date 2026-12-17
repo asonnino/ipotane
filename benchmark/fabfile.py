@@ -30,7 +30,8 @@ def local(ctx):
             'random_ddos': False,
             'random_ddos_chance': 10,
             'fallback_length': 2,
-            'exp': 0 # multiplicative factor for exponential fallback
+            'exp': 0, # multiplicative factor for exponential fallback
+            'fixed_leader': False, # True: node 0 (lowest-sorted key) leads every sync-path view
         },
         'mempool': {
             'queue_capacity': 100_000,
@@ -153,7 +154,8 @@ def remote(ctx):
             'random_ddos': False,
             'random_ddos_chance': 20,
             'fallback_length': 2,
-            'exp': 1 # multiplicative factor for exponential fallback
+            'exp': 1, # multiplicative factor for exponential fallback
+            'fixed_leader': False, # True: node 0 (lowest-sorted key) leads every sync-path view
         },
         'mempool': {
             'queue_capacity': 100_000,

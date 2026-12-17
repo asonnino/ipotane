@@ -1,3 +1,4 @@
+from base64 import b64decode
 from json import dump, load
 
 
@@ -16,6 +17,20 @@ class Key:
         with open(filename, 'r') as f:
             data = load(f)
         return cls(data['name'], data['secret'])
+
+    @staticmethod
+    def sort_key_files(filenames):
+        '''Rewrite the key files so that file i holds the i-th smallest public key
+        (byte order, as the Rust `PublicKey` ordering). Node 0 is then the
+        authority with the lowest-sorted key, i.e. the fixed leader.'''
+        datas = []
+        for filename in filenames:
+            with open(filename, 'r') as f:
+                datas.append(load(f))
+        order = sorted(datas, key=lambda d: b64decode(d['name']))
+        for filename, data in zip(filenames, order):
+            with open(filename, 'w') as f:
+                dump(data, f)
 
 class TSSKey:
     def __init__(self, id, name, secret):
@@ -130,6 +145,7 @@ class NodeParameters:
         self.network_delay = json['consensus']['network_delay'] 
         self.ddos = json['consensus']['ddos']
         self.protocol = json['protocol']
+        self.fixed_leader = bool(json['consensus'].get('fixed_leader', False))
         self.json = json
 
     def print(self, filename):

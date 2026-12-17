@@ -54,6 +54,14 @@ impl Consensus {
             parameters.min_block_delay
         );
 
+        info!("Consensus fixed leader set to {}", parameters.fixed_leader);
+        if parameters.fixed_leader {
+            let leader = LeaderElector::new(committee.clone())
+                .with_fixed_leader(true)
+                .get_leader(1);
+            info!("Sync-path leader is fixed to {}", leader);
+        }
+
         let (tx_network, rx_network) = channel(10000);
         let (tx_net_smvba, rx_net_smvba) = channel(10000);
         let (tx_filter, rx_filter) = channel(10000);
@@ -89,7 +97,8 @@ impl Consensus {
         });
 
         // The leader elector algorithm.
-        let leader_elector = LeaderElector::new(committee.clone());
+        let leader_elector =
+            LeaderElector::new(committee.clone()).with_fixed_leader(parameters.fixed_leader);
 
         // Make the mempool driver which will mediate our requests to the mempool.
         let mempool_driver = MempoolDriver::new(tx_consensus_mempool);

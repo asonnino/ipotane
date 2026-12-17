@@ -183,7 +183,8 @@ impl Core {
     //initlization epoch
     fn epoch_init(&mut self, epoch: u64) {
         //清除之前的消息
-        self.leader_elector = LeaderElector::new(self.committee.clone());
+        self.leader_elector = LeaderElector::new(self.committee.clone())
+            .with_fixed_leader(self.leader_elector.is_fixed_leader());
         self.aggregator = Aggregator::new(self.committee.clone());
         self.height = 1;
         self.epoch = epoch;

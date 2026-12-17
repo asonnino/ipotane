@@ -64,7 +64,9 @@ class LocalBench:
             for filename in key_files:
                 cmd = CommandMaker.generate_key(filename).split()
                 subprocess.run(cmd, check=True)
-                keys += [Key.from_file(filename)]
+            # Node 0 = lowest-sorted public key (the fixed leader).
+            Key.sort_key_files(key_files)
+            keys = [Key.from_file(filename) for filename in key_files]
 
             # Generate threshold signature files.
             cmd = './node threshold_keys'
