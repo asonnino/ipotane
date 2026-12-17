@@ -1,7 +1,10 @@
+from csv import writer
 from datetime import datetime
+from json import dump
+from math import ceil, floor
 from glob import glob
 from multiprocessing import Pool
-from os.path import join
+from os.path import dirname, join
 from re import findall, search
 from statistics import mean
 
@@ -13,13 +16,16 @@ class ParseError(Exception):
 
 
 class LogParser:
-    def __init__(self, clients, nodes, faults, protocol, ddos):
+    def __init__(self, clients, nodes, faults, protocol, ddos,
+                 plateau_params=(60, 15, 0), metrics_prefix=''):
         inputs = [clients, nodes]
         assert all(isinstance(x, list) for x in inputs)
         assert all(isinstance(x, str) for y in inputs for x in y)
         assert all(x for x in inputs)
 
         self.protocol = protocol
+        self.plateau_params = plateau_params
+        self.metrics_prefix = metrics_prefix
         self.ddos = ddos
         self.faults = faults
         self.committee_size = len(nodes) + faults
@@ -327,6 +333,114 @@ class LogParser:
         content += "\n"
         return content
 
+    def sample_commits(self):
+        '''Per sample tx: (sample_id, sent_s, committed_s), times since the
+        earliest client start. Same log lines as `_end_to_end_latency`: client
+        send time -> earliest commit time of the batch holding the sample.'''
+        t0 = min(self.start)
+        rows = []
+        for client, (sent, received) in enumerate(
+            zip(self.sent_samples, self.received_samples)
+        ):
+            for tx_id, batch_id in received.items():
+                if batch_id in self.commits and tx_id in sent:
+                    rows.append((
+                        f'{client}-{tx_id}',
+                        sent[tx_id] - t0,
+                        self.commits[batch_id] - t0,
+                    ))
+        rows.sort(key=lambda r: r[2])
+        return rows
+
+    def _commit_tx_counts(self):
+        '''(commit time since t0, tx count) per committed batch; the tx count
+        is batch bytes / tx size, as in the end-to-end throughput.'''
+        t0 = min(self.start)
+        return [
+            (t - t0, self.sizes[d] / self.size[0])
+            for d, t in self.commits.items() if d in self.sizes
+        ]
+
+    @staticmethod
+    def _percentile(values, q):
+        # Nearest-rank percentile.
+        values = sorted(values)
+        return values[max(0, ceil(q * len(values)) - 1)]
+
+    def timeseries(self, step=2):
+        rows = self.sample_commits()
+        txs = self._commit_tx_counts()
+        end = max([c for _, _, c in rows] + [t for t, _ in txs] + [0])
+        series = []
+        for k in range(int(floor(end / step)) + 1):
+            lo, hi = k * step, (k + 1) * step
+            n = sum(c for t, c in txs if lo <= t < hi)
+            lats = [(c - s) * 1000 for _, s, c in rows if lo <= c < hi]
+            series.append((
+                lo, n / step,
+                self._percentile(lats, 0.5) if lats else None,
+                self._percentile(lats, 0.9) if lats else None,
+                len(lats),
+            ))
+        return series
+
+    def plateau(self, window=60, step=15, warmup=0):
+        '''Windows (t-window, t] at every multiple of `step`; t >= window +
+        warmup. Keep those with tps >= 0.9 x max; mean tps, min p50, min p90.'''
+        rows = self.sample_commits()
+        txs = self._commit_tx_counts()
+        end = max([c for _, _, c in rows] + [t for t, _ in txs] + [0])
+        samples = []
+        t = step * ceil((window + warmup) / step)
+        while t <= end:
+            n = sum(c for x, c in txs if t - window < x <= t)
+            lats = [(c - s) * 1000 for _, s, c in rows if t - window < c <= t]
+            if lats:
+                samples.append((
+                    t, n / window,
+                    self._percentile(lats, 0.5), self._percentile(lats, 0.9),
+                ))
+            t += step
+        if not samples:
+            return {
+                'tps': None, 'e2e_p50_ms': None, 'e2e_p90_ms': None,
+                'window_s': window, 'step_s': step, 'warmup_s': warmup,
+                'samples': 0, 'kept': 0,
+            }
+        peak = max(x[1] for x in samples)
+        kept = [x for x in samples if x[1] >= 0.9 * peak]
+        return {
+            'tps': mean(x[1] for x in kept),
+            'e2e_p50_ms': min(x[2] for x in kept),
+            'e2e_p90_ms': min(x[3] for x in kept),
+            'window_s': window, 'step_s': step, 'warmup_s': warmup,
+            'samples': len(samples), 'kept': len(kept),
+            'kept_t_s': [x[0] for x in kept],
+        }
+
+    def write_metrics(self, result_filename, prefix=''):
+        folder = dirname(result_filename)
+        window, step, warmup = self.plateau_params
+        with open(join(folder, f'{prefix}timeseries.csv'), 'w', newline='') as f:
+            out = writer(f)
+            out.writerow(['t_s', 'tps', 'p50_ms', 'p90_ms', 'committed_samples'])
+            for t, tps, p50, p90, n in self.timeseries():
+                out.writerow([
+                    t, round(tps, 1),
+                    '' if p50 is None else round(p50, 3),
+                    '' if p90 is None else round(p90, 3), n,
+                ])
+        with open(join(folder, f'{prefix}plateau.json'), 'w') as f:
+            dump(self.plateau(window, step, warmup), f, indent=2)
+        with open(join(folder, f'{prefix}commits.csv'), 'w', newline='') as f:
+            out = writer(f)
+            out.writerow(['sample_id', 'sent_s', 'committed_s', 'latency_ms'])
+            for sample_id, sent, committed in self.sample_commits():
+                out.writerow([
+                    sample_id, round(sent, 6), round(committed, 6),
+                    round((committed - sent) * 1000, 3),
+                ])
+
     def print(self, r_filename,t_filename,l_filename):
         assert isinstance(r_filename, str)
         assert isinstance(t_filename, str)
@@ -336,9 +450,11 @@ class LogParser:
             f.write(self.transactionsWithTime())
         with open(l_filename, 'a') as f:
             f.write(self.latencyWithTime())
+        self.write_metrics(r_filename, self.metrics_prefix)
 
     @classmethod
-    def process(cls, directory, faults=0, protocol=0, ddos=False):
+    def process(cls, directory, faults=0, protocol=0, ddos=False,
+                plateau_params=(60, 15, 0), metrics_prefix=''):
         assert isinstance(directory, str)
 
         clients = []
@@ -350,4 +466,5 @@ class LogParser:
             with open(filename, 'r') as f:
                 nodes += [f.read()]
 
-        return cls(clients, nodes, faults=faults, protocol=protocol, ddos=ddos)
+        return cls(clients, nodes, faults=faults, protocol=protocol, ddos=ddos,
+                   plateau_params=plateau_params, metrics_prefix=metrics_prefix)

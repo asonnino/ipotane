@@ -250,7 +250,8 @@ class Bench:
             sleep(ceil(duration / 100))
         self.kill(hosts=hosts, delete_logs=False)
 
-    def _logs(self, hosts, faults, protocol, ddos):
+    def _logs(self, hosts, faults, protocol, ddos, plateau_params=(60, 15, 0),
+              metrics_prefix=''):
         # Delete local logs (if any).
         cmd = CommandMaker.clean_logs()
         subprocess.run([cmd], shell=True, stderr=subprocess.DEVNULL)
@@ -266,7 +267,10 @@ class Bench:
 
         # Parse logs and return the parser.
         Print.info('Parsing logs and computing performance...')
-        return LogParser.process(PathMaker.logs_path(), faults=faults, protocol=protocol, ddos=ddos)
+        return LogParser.process(
+            PathMaker.logs_path(), faults=faults, protocol=protocol, ddos=ddos,
+            plateau_params=plateau_params, metrics_prefix=metrics_prefix
+        )
 
     def run(self, bench_parameters_dict, node_parameters_dict, debug=False):
         assert isinstance(debug, bool)
@@ -340,7 +344,11 @@ class Bench:
                         self._run_single(
                             hosts, r, bench_parameters, node_parameters, debug
                         )
-                        self._logs(hosts, faults, protocol, ddos).print(
+                        self._logs(
+                            hosts, faults, protocol, ddos,
+                            bench_parameters.plateau_params,
+                            f'{n}-{r}-{bench_parameters.tx_size}-{faults}-'
+                        ).print(
                             PathMaker.result_file(n, r, bench_parameters.tx_size, faults),
                             PathMaker.txs_file(n, r, bench_parameters.tx_size, faults),
                             PathMaker.latency_file(n,r,bench_parameters.tx_size,faults)

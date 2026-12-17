@@ -157,6 +157,12 @@ class BenchParameters:
             self.faults = int(json['faults'])
             self.duration = int(json['duration'])
             self.runs = int(json['runs']) if 'runs' in json else 1
+            # Plateau metric: window (s), sampling step (s) and warm-up (s).
+            self.plateau_params = (
+                int(json.get('plateau_window', 60)),
+                int(json.get('plateau_step', 15)),
+                int(json.get('plateau_warmup', 0)),
+            )
         except KeyError as e:
             raise ConfigError(f'Malformed bench parameters: missing key {e}')
 

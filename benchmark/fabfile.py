@@ -2,7 +2,7 @@ from fabric import task
 
 from benchmark.local import LocalBench
 from benchmark.logs import ParseError, LogParser
-from benchmark.utils import Print
+from benchmark.utils import Print, PathMaker
 from benchmark.plot import Ploter, PlotError
 from aws.instance import InstanceManager
 from aws.remote import Bench, BenchError
@@ -41,8 +41,23 @@ def local(ctx):
         'protocol': 1, # 0 for 2-chain HotStuff, 1 for ParBFT, 2 for SMVBA
     }
     try:
-        ret = LocalBench(bench_params, node_params).run(debug=False).result()
-        print(ret)
+        parser = LocalBench(bench_params, node_params).run(debug=False)
+        print(parser.result())
+        # Also writes timeseries.csv, plateau.json and commits.csv in ./results.
+        parser.print(
+            PathMaker.result_file(
+                bench_params['nodes'], bench_params['rate'],
+                bench_params['tx_size'], bench_params['faults']
+            ),
+            PathMaker.txs_file(
+                bench_params['nodes'], bench_params['rate'],
+                bench_params['tx_size'], bench_params['faults']
+            ),
+            PathMaker.latency_file(
+                bench_params['nodes'], bench_params['rate'],
+                bench_params['tx_size'], bench_params['faults']
+            ),
+        )
     except BenchError as e:
         Print.error(e)
 
