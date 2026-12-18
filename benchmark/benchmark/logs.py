@@ -387,7 +387,7 @@ class LogParser:
 
     def plateau(self, window=60, step=15, warmup=0):
         '''Windows (t-window, t] at every multiple of `step`; t >= window +
-        warmup. Keep those with tps >= 0.9 x max; mean tps, min p50, min p90.'''
+        warmup. Drop tps > 1.1 x offered load, then keep tps >= 0.9 x max; mean tps, min p50, min p90.'''
         rows = self.sample_commits()
         txs = self._commit_tx_counts()
         end = max([c for _, _, c in rows] + [t for t, _ in txs] + [0])
@@ -408,9 +408,21 @@ class LogParser:
                 'window_s': window, 'step_s': step, 'warmup_s': warmup,
                 'samples': 0, 'kept': 0,
             }
-        peak = max(x[1] for x in samples)
-        kept = [x for x in samples if x[1] >= 0.9 * peak]
+        offered = sum(self.rate) if self.rate else None
+        offered = offered if offered and offered > 0 else None
+        # Drop catch-up bursts (tps > 1.1 x offered load) before taking the max.
+        pool = samples if offered is None else [x for x in samples if x[1] <= 1.1 * offered]
+        if not pool:
+            return {
+                'tps': None, 'e2e_p50_ms': None, 'e2e_p90_ms': None,
+                'window_s': window, 'step_s': step, 'warmup_s': warmup,
+                'samples': len(samples), 'kept': 0,
+                'offered_tps': offered, 'burst_cap': 1.1,
+            }
+        peak = max(x[1] for x in pool)
+        kept = [x for x in pool if x[1] >= 0.9 * peak]
         return {
+            'offered_tps': offered, 'burst_cap': 1.1,
             'tps': mean(x[1] for x in kept),
             'e2e_p50_ms': min(x[2] for x in kept),
             'e2e_p90_ms': min(x[3] for x in kept),
