@@ -1,7 +1,7 @@
 {
     "key": {
-        "name": "docker-dcz",
-        "path": "/root/.ssh/id_rsa"
+        "name": "baselines-ccs27",
+        "path": "/home/ubuntu/.ssh/baselines-ccs27"
     },
     "ports": {
         "smvba": 9000,
@@ -11,8 +11,8 @@
     },
     "repo": {
         "name": "ipotane",
-        "url": "https://github.com/CGCL-codes/ipotane",
-        "branch": "main"
+        "url": "/home/ubuntu/ipotane.bundle",
+        "branch": "ccs27"
     },
     "instances": {
         "type": "m5d.8xlarge",
