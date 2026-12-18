@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from json import dump
 from os.path import join
+import re
 from time import sleep, time
 
 
@@ -152,27 +153,53 @@ def progress_bar(iterable, prefix='', suffix='', decimals=1, length=30, fill='â–
     print()
 
 
-def wait_with_crash(duration, crash_at, crash_fn, progress_prefix=None):
+START_RE = re.compile(r'\[(\S*Z) .* Start sending transactions')
+
+
+def client_start(client_log):
+    '''POSIX time of a client log's "Start sending transactions" line, or None. This is the
+    origin of the parser's t_s clock (earliest client start).'''
+    match = START_RE.search(client_log)
+    if match is None:
+        return None
+    return datetime.fromisoformat(match.group(1).replace('Z', '+00:00')).timestamp()
+
+
+def wait_with_crash(duration, crash_at, crash_fn, progress_prefix=None, origin_fn=None):
     '''Sleep `duration` seconds; if `crash_at` is set, call `crash_fn` once, `crash_at`
-    seconds after entry (no recovery). Returns {'crash_leader_at', 'kill_time_utc',
-    'kill_time_posix'} for the kill, or None. The kill time is taken just before the
-    kill commands are issued.'''
+    seconds after the origin (no recovery). The origin is the client start returned by
+    `origin_fn()` (polled for up to 60 s), else entry. Returns {'crash_leader_at',
+    'kill_time_utc', 'kill_time_posix', 'origin_posix'} for the kill, or None. The kill time
+    is taken just before the kill commands are issued.'''
     start = time()
+    origin = start
+    if crash_at is not None and origin_fn is not None:
+        deadline = start + 60
+        logged = origin_fn()
+        while logged is None and time() < deadline:
+            sleep(0.5)
+            logged = origin_fn()
+        if logged is None:
+            Print.warn('No client start found; counting crash_leader_at from now')
+        else:
+            origin = logged
     ticks = [duration * (i + 1) / 100 for i in range(100)]
     if crash_at is not None:
-        ticks = sorted(ticks + [float(crash_at)])
+        # Crash offset relative to entry; a negative one fires at the first tick.
+        ticks = sorted(ticks + [max(0.0, origin + float(crash_at) - start)])
     ticks = ticks if progress_prefix is None else progress_bar(ticks, prefix=progress_prefix)
     record = None
     for tick in ticks:
         remaining = start + tick - time()
         if remaining > 0:
             sleep(remaining)
-        if crash_at is not None and record is None and time() - start >= crash_at:
+        if crash_at is not None and record is None and time() - origin >= crash_at:
             now = time()
             record = {
                 'crash_leader_at': crash_at,
                 'kill_time_posix': now,
                 'kill_time_utc': datetime.fromtimestamp(now, timezone.utc).isoformat(),
+                'origin_posix': origin,
             }
             Print.info(f'Crashing node 0 and its client at {record["kill_time_utc"]}')
             crash_fn()

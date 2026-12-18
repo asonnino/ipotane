@@ -7,7 +7,7 @@ from benchmark.commands import CommandMaker
 from benchmark.config import Key, TSSKey, LocalCommittee, NodeParameters, BenchParameters, ConfigError
 from benchmark.logs import LogParser, ParseError
 from benchmark.utils import (
-    Print, BenchError, PathMaker, wait_with_crash, write_crash_record
+    Print, BenchError, PathMaker, client_start, wait_with_crash, write_crash_record
 )
 
 
@@ -40,6 +40,13 @@ class LocalBench:
         # Node 0 (lowest-sorted key) and its client; no recovery.
         for name in ['node-0', 'client-0']:
             subprocess.run(['tmux', 'kill-session', '-t', name], stderr=subprocess.DEVNULL)
+
+    def _client_start(self):
+        try:
+            with open(PathMaker.client_log_file(0)) as f:
+                return client_start(f.read())
+        except OSError:
+            return None
 
     def run(self, debug=False):
         assert isinstance(debug, bool)
@@ -148,7 +155,8 @@ class LocalBench:
             # Wait for all transactions to be processed.
             Print.info(f'Running benchmark ({self.duration} sec)...')
             crash = wait_with_crash(
-                self.duration, self.crash_leader_at, self._crash_leader
+                self.duration, self.crash_leader_at, self._crash_leader,
+                origin_fn=self._client_start,
             )
             self._kill_nodes()
             write_crash_record(crash, join(PathMaker.logs_path(), 'crash.json'))

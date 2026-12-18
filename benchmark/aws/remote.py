@@ -11,7 +11,8 @@ import subprocess
 
 from benchmark.config import Committee, Key, TSSKey, NodeParameters, BenchParameters, ConfigError
 from benchmark.utils import (
-    BenchError, Print, PathMaker, progress_bar, wait_with_crash, write_crash_record
+    BenchError, Print, PathMaker, progress_bar, client_start, wait_with_crash,
+    write_crash_record,
 )
 from benchmark.commands import CommandMaker
 from benchmark.logs import LogParser, ParseError
@@ -256,8 +257,15 @@ class Bench:
             bench_parameters.crash_leader_at,
             lambda: self._crash_leader(hosts[0]),
             progress_prefix=f'Running benchmark ({duration} sec):',
+            origin_fn=lambda: self._client_start(hosts[0]),
         )
         self.kill(hosts=hosts, delete_logs=False)
+
+    def _client_start(self, host):
+        # Client 0's logged start on hosts[0] (that host's clock): the t_s origin.
+        cmd = f"grep -m1 'Start sending transactions' {PathMaker.client_log_file(0)} || true"
+        output = Connection(host, user='ubuntu', connect_kwargs=self.connect).run(cmd, hide=True)
+        return client_start(output.stdout)
 
     def _crash_leader(self, host):
         # Node 0 runs on hosts[0] (first instance of us-east-1); kill it and its client.
